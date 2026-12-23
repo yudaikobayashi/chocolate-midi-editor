@@ -65,6 +65,14 @@
         },
         end: 1842,
       },
+      // Custom Keyboard: one key per switch
+      keys: {
+        mode: 10,
+        base: 1842,
+        stride: 4,
+        groups: 1,
+        mods: false,
+      },
       mode: 0,
       channel: 1,
       trs: 12,
@@ -107,6 +115,14 @@
         },
         end: 93 + 32 * 417,
         countAt: 23639, // number of groups C+D (next) / A+B (previous) step through, minus 1
+      },
+      // Custom Keyboard: 6 groups of 4 switches, each two modifiers and a key
+      keys: {
+        mode: 10,
+        base: 13437,
+        stride: 3,
+        groups: 6,
+        mods: true,
       },
       mode: 0,
       channel: 2,
@@ -165,10 +181,21 @@
         a.push(M.adv.countAt);
       }
     }
+    for (let g = 0; g < M.keys.groups; g++) {
+      for (let s = 0; s < 4; s++) {
+        a.push(...keyAddrs(M.keys, g, s));
+      }
+    }
     if (M.pcCountAt) {
       a.push(...Object.values(M.pcCountAt));
     }
     return a;
+  }
+
+  // Where a switch keeps its key: the key alone, or two modifiers and the key
+  function keyAddrs(keys, g, s) {
+    const at = keys.base + (g * 4 + s) * keys.stride;
+    return keys.mods ? [at, at + 1, at + 2] : [at];
   }
 
   const $ = (s) => {
@@ -668,6 +695,7 @@
       el.hidden = !M.swHold;
     });
     advGroup = 0;
+    keyGroup = 0;
     clip = null;
     picked = -1;
   }
@@ -721,6 +749,7 @@
     $("#customBox").hidden = !custom;
     $("#advBox").hidden = !adv;
     $("#fixedBox").hidden = !fixed;
+    $("#keyBox").hidden = mode !== M.keys.mode;
     // In Advanced Custom the pedal has a card with its own messages
     $("#expCard").hidden = adv && M.adv.pedal;
     $("#advPedal").hidden = !$("#expCard").hidden;
@@ -777,6 +806,7 @@
     $("#fTrs").value = draft[M.trs] ? 1 : 0;
     $("#fExp").value = draft[M.exp];
     renderAdv();
+    renderKeys();
     renderDirty();
     markChanged();
     renderModeState();
@@ -955,6 +985,71 @@
         }
       }
     }
+  }
+
+  // ---- Custom Keyboard ----
+  // The makers' key menu, in the order the pedals number it. The original has only the first part.
+  const KEYS = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").concat(["Up", "Down", "Left", "Right", "Page Up", "Page Down", "Space", "Enter"]);
+  const PLUS_KEYS = ["None"].concat(KEYS, ["Escape", "Delete", "Caps Lock", "Tab"], Array.from("0123456789+-"), ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"]);
+  const MODS = { 0: "None", 63: "Ctrl", 64: "Shift", 65: "Alt", 66: "Win / Cmd" };
+  let keyGroup = 0; // group shown on the Plus; only for editing, never written
+
+  function option(value, name, selected, disabled) {
+    return '<option value="' + value + '"' + (selected ? " selected" : "") + (disabled ? " disabled" : "") + ">" + name + "</option>";
+  }
+
+  function keySelect(at, options) {
+    const v = draft[at];
+    const known = options.some((o) => {
+      return o[0] === v;
+    });
+    return (
+      '<select data-at="' + at + '"' + (v !== device[at] ? ' class="changed"' : "") + ">" +
+      options.map((o) => { return option(o[0], o[1], o[0] === v, o[2]); }).join("") +
+      (known ? "" : option(v, "Unknown", true, true)) +
+      "</select>"
+    );
+  }
+
+  // The selects for the key stored at addrs (see keyAddrs)
+  function keyFields(addrs) {
+    const names = addrs.length > 1 ? PLUS_KEYS : KEYS;
+    const key = keySelect(addrs[addrs.length - 1], names.map((name, v) => { return [v, name]; }));
+    if (addrs.length === 1) {
+      return key;
+    }
+    // The same modifier twice is not allowed
+    const mod = (at, other) => {
+      return keySelect(at, Object.entries(MODS).map(([v, name]) => { return [Number(v), name, Number(v) > 0 && Number(v) === draft[other]]; }));
+    };
+    return '<div class="kf">Modifiers<div class="mods">' + mod(addrs[0], addrs[1]) + mod(addrs[1], addrs[0]) + '</div></div><div class="kf">Key' + key + "</div>";
+  }
+
+  function renderKeys() {
+    $("#keyGroups").hidden = M.keys.groups === 1;
+    $("#keyGroup").value = keyGroup;
+    $("#keySw").innerHTML = [0, 1, 2, 3]
+      .map((s) => {
+        return '<div class="sw"><div class="sw-head"><span class="sw-letter">' + "ABCD"[s] + "</span></div>" + keyFields(keyAddrs(M.keys, keyGroup, s)) + "</div>";
+      })
+      .join("");
+  }
+
+  function setKey(e) {
+    draft[Number(e.target.dataset.at)] = Number(e.target.value);
+    render();
+  }
+
+  function buildKeys() {
+    const group = $("#keyGroup");
+    for (let g = 0; g < 6; g++) {
+      group.add(new Option(String(g + 1), g));
+    }
+    group.addEventListener("change", () => {
+      keyGroup = Number(group.value);
+      render();
+    });
+    $("#keySw").addEventListener("change", setKey);
   }
 
   // ---- Advanced Custom ----
@@ -1338,6 +1433,7 @@
   buildSwitches();
   buildGeneral();
   buildAdv();
+  buildKeys();
   // Show the editor before connecting so people can see what it does, but locked
   document.querySelectorAll("#editor select, #editor button").forEach((el) => {
     el.disabled = true;

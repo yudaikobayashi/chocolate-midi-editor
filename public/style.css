@@ -1168,3 +1168,20 @@ select {
 .log-head button.small {
   padding: 0 0.5rem;
 }
+
+/* Keyboard keys: two modifiers side by side, then the key */
+.kf {
+  color: var(--dim);
+  font-size: 0.8571rem;
+}
+
+.kf select {
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.mods {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.2857rem;
+}
