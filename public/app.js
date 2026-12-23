@@ -124,6 +124,20 @@
         groups: 6,
         mods: true,
       },
+      // Mix Key: 6 groups of 4 switches. Each has 5 bytes of its own (what it does, the page turner
+      // key, a keyboard key as in Custom Keyboard), then a switch as in Advanced Custom.
+      mix: {
+        mode: 11,
+        base: 13509 + 5,
+        head: 5,
+        stride: 422,
+        groups: 6,
+        pedal: false,
+        raw: (at, s, b) => {
+          return at + 161 + 128 * b;
+        },
+        end: 13509 + 24 * 422,
+      },
       mode: 0,
       channel: 2,
       trs: 1,
@@ -173,14 +187,14 @@
   // Addresses this editor changes
   function editable() {
     const a = [M.mode, M.channel, M.trs, M.exp].concat(M.swMsg, M.swHold || []);
-    if (M.adv) {
-      for (let k = M.adv.base; k < M.adv.end; k++) {
+    [M.adv, M.mix].filter(Boolean).forEach((x) => {
+      for (let k = x.base - (x.head || 0); k < x.end; k++) {
         a.push(k);
       }
-      if (M.adv.countAt) {
-        a.push(M.adv.countAt);
+      if (x.countAt) {
+        a.push(x.countAt);
       }
-    }
+    });
     for (let g = 0; g < M.keys.groups; g++) {
       for (let s = 0; s < 4; s++) {
         a.push(...keyAddrs(M.keys, g, s));
@@ -743,7 +757,7 @@
   // Show only the switch settings of the chosen mode
   function renderModeState() {
     const mode = draft[M.mode];
-    const adv = !!M.adv && mode === M.adv.mode;
+    const adv = mode === area().mode;
     const custom = mode === M.customMode;
     const fixed = (M.fixed || {})[mode];
     $("#customBox").hidden = !custom;
@@ -751,7 +765,7 @@
     $("#fixedBox").hidden = !fixed;
     $("#keyBox").hidden = mode !== M.keys.mode;
     // In Advanced Custom the pedal has a card with its own messages
-    $("#expCard").hidden = adv && M.adv.pedal;
+    $("#expCard").hidden = adv && area().pedal;
     $("#advPedal").hidden = !$("#expCard").hidden;
     document.querySelectorAll("#customSw select, #customSw button").forEach((el) => {
       el.disabled = el.classList.contains("cc") && draft[M.swMsg[Number(el.closest(".sw").dataset.i)]] >= 128;
@@ -875,13 +889,15 @@
     }
   }
 
-  // The "in use" byte of an Advanced Custom message slot
+  // The "in use" byte of a message slot (Advanced Custom or Mix Key)
   function inUseByte(a) {
-    if (!M.adv || a < M.adv.base || a >= M.adv.base + (M.adv.groups * 4 + (M.adv.pedal ? 1 : 0)) * M.adv.stride) {
-      return false;
-    }
-    const rel = (a - M.adv.base) % M.adv.stride;
-    return rel >= 1 && rel < 161 && (rel - 1) % 5 === 0;
+    return [M.adv, M.mix].filter(Boolean).some((x) => {
+      if (a < x.base || a >= x.base + (x.groups * 4 + (x.pedal ? 1 : 0)) * x.stride) {
+        return false;
+      }
+      const rel = (a - x.base) % x.stride;
+      return rel >= 1 && rel < 161 && (rel - 1) % 5 === 0;
+    });
   }
 
   async function writeAll(want, label) {
@@ -1052,7 +1068,7 @@
     $("#keySw").addEventListener("change", setKey);
   }
 
-  // ---- Advanced Custom ----
+  // ---- Advanced Custom and Mix Key ----
   // Trigger names as in M-VAVE's instructions; the labels say what each bank is sent on
   const TRIGGERS = [
     { name: "Single Tap", banks: ["Press"] },
@@ -1072,17 +1088,25 @@
   let advGroup = 0; // group shown on the Plus; only for editing, never written
   // Copy and paste as in a spreadsheet: pick a card, Ctrl+C, pick another, Ctrl+V, Esc to end
   let picked = -1; // card picked with a click, 0-3
-  let clip = null; // { g, s, data }: s is -1 when a whole group was copied
+  let clip = null; // { area, g, s, data }: s is -1 when a whole group was copied
 
+  // Mix Key: what a switch does
+  const FUNCTIONS = [[0, "MIDI"], [1, "Keyboard"], [2, "Page Turner"]];
+  const TURNER = ["Up", "Down", "Left", "Right", "Page Up", "Page Down", "Previous Track", "Next Track", "Volume Down", "Volume Up"].map((name, v) => { return [v, name]; });
+
+  // The settings the cards show: those of Mix Key in its mode, of Advanced Custom otherwise
+  function area() {
+    return M.mix && draft && draft[M.mode] === M.mix.mode ? M.mix : M.adv;
+  }
   function swAt(s) {
-    return M.adv.base + (advGroup * 4 + s) * M.adv.stride;
+    return area().base + (advGroup * 4 + s) * area().stride;
   }
   function msgAt(s, b, k) {
     return swAt(s) + 1 + 80 * b + 5 * k;
   }
   // A Custom MIDI Code: its length, then up to 127 bytes
   function rawAt(s, b) {
-    return M.adv.raw(swAt(s), s, b);
+    return area().raw(swAt(s), s, b);
   }
   // Messages in use, in slot order
   function msgs(s, b) {
@@ -1119,6 +1143,7 @@
   }
   function copySwitch(s) {
     return {
+      head: Array.from(draft.slice(swAt(s) - (area().head || 0), swAt(s))),
       trig: draft[swAt(s)],
       banks: [0, 1].map((b) => {
         return { msgs: msgs(s, b), raw: rawBytes(s, b) };
@@ -1126,6 +1151,7 @@
     };
   }
   function pasteSwitch(s, from) {
+    draft.set(from.head, swAt(s) - from.head.length);
     draft[swAt(s)] = from.trig;
     from.banks.forEach((bank, b) => {
       setMsgs(s, b, bank.msgs);
@@ -1133,7 +1159,7 @@
     });
   }
   function copyCards(s) {
-    clip = { g: advGroup, s, data: (s < 0 ? [0, 1, 2, 3] : [s]).map(copySwitch) };
+    clip = { area: area(), g: advGroup, s, data: (s < 0 ? [0, 1, 2, 3] : [s]).map(copySwitch) };
     markCards();
   }
   function pasteCards(s) {
@@ -1145,13 +1171,17 @@
     });
     render();
   }
-  // A card goes to a card, a group to a group, and not onto itself
+  // A card goes to a card, a group to a group, in the same mode, and not onto itself
   function canPaste(s) {
-    return !!clip && clip.s < 0 === s < 0 && !isCopied(s);
+    return !!clip && clip.area === area() && clip.s < 0 === s < 0 && !isCopied(s);
   }
   // Is this what the Copy button of card s (-1: of the group) copied?
   function isCopied(s) {
-    return !!clip && clip.g === advGroup && clip.s === s;
+    return clipHere() && clip.s === s;
+  }
+  // Was something of the group on screen copied?
+  function clipHere() {
+    return !!clip && clip.area === area() && clip.g === advGroup;
   }
   function endCopy() {
     clip = null;
@@ -1162,7 +1192,7 @@
     document.querySelectorAll("#adv .acard").forEach((el) => {
       const s = Number(el.dataset.s);
       el.classList.toggle("picked", s === picked);
-      el.classList.toggle("copied", !!clip && s !== PEDAL && clip.g === advGroup && (clip.s < 0 || clip.s === s));
+      el.classList.toggle("copied", clipHere() && s !== PEDAL && (clip.s < 0 || clip.s === s));
       const paste = el.querySelector(".paste");
       if (paste) {
         paste.disabled = !canPaste(s);
@@ -1245,17 +1275,23 @@
 
   function renderAdv() {
     const box = $("#adv");
-    $("#advGroups").hidden = !M.adv || M.adv.groups === 1;
+    const x = area();
+    if (advGroup >= x.groups) {
+      advGroup = 0;
+    }
+    $("#advGroups").hidden = x.groups === 1;
     const pedal = $("#advPedal");
     pedal.innerHTML = "";
-    if (!M.adv) {
-      box.innerHTML = "";
-      return;
-    }
-    if (M.adv.groups > 1) {
+    if (x.groups > 1) {
+      Array.from($("#advGroup").options).forEach((o) => {
+        o.hidden = Number(o.value) >= x.groups;
+      });
       $("#advGroup").value = advGroup;
-      $("#advCount").value = draft[M.adv.countAt];
-      $("#advCount").classList.toggle("changed", draft[M.adv.countAt] !== device[M.adv.countAt]);
+      $("#advCountBox").hidden = !x.countAt;
+      if (x.countAt) {
+        $("#advCount").value = draft[x.countAt];
+        $("#advCount").classList.toggle("changed", draft[x.countAt] !== device[x.countAt]);
+      }
       $("#copyGroup").disabled = false;
     }
     let h = "";
@@ -1264,6 +1300,14 @@
       const t = TRIGGERS[trig];
       h += '<div class="acard" data-s="' + s + '"><div class="ahead"><div class="sw-head"><span class="sw-letter">' + "ABCD"[s] + "</span>";
       h += '<span><button class="copy small">Copy</button> <button class="paste small">Paste</button></span></div><svg class="ants"><rect /></svg>';
+      if (x.head) {
+        const at = swAt(s) - x.head;
+        h += keySelect(at, FUNCTIONS);
+        if (draft[at] !== 0) {
+          h += "</div>" + (draft[at] === 1 ? keyFields([at + 2, at + 3, at + 4]) : draft[at] === 2 ? '<div class="kf">Key' + keySelect(at + 1, TURNER) + "</div>" : "") + "</div>";
+          continue;
+        }
+      }
       h += '<select class="trig' + (trig !== device[swAt(s)] ? " changed" : "") + '">';
       TRIGGERS.forEach((x, n) => {
         h += '<option value="' + n + '"' + (n === trig ? " selected" : "") + ">" + x.name + "</option>";
@@ -1277,7 +1321,7 @@
       });
       h += "</div>";
     }
-    if (M.adv.pedal) {
+    if (x.pedal) {
       pedal.innerHTML = '<div class="acard" data-s="' + PEDAL + '"><div class="ahead"><span class="sw-letter">Expression Pedal</span></div>' + bankHtml(PEDAL, 0, "") + "</div>";
     }
     box.innerHTML = h;
@@ -1297,7 +1341,7 @@
     };
     // Editing the copied card ends the copy, as in a spreadsheet
     const editedCard = (s) => {
-      if (clip && clip.g === advGroup && (clip.s < 0 || clip.s === s)) {
+      if (clipHere() && (clip.s < 0 || clip.s === s)) {
         endCopy();
       }
     };
@@ -1307,6 +1351,10 @@
         return;
       }
       editedCard(s);
+      if (e.target.dataset.at) {
+        setKey(e);
+        return;
+      }
       if (e.target.classList.contains("trig")) {
         draft[swAt(s)] = Number(e.target.value);
         render();
@@ -1423,7 +1471,7 @@
     });
     count.addEventListener("change", () => {
       if (draft) {
-        draft[M.adv.countAt] = Number(count.value);
+        draft[area().countAt] = Number(count.value);
         render();
       }
     });
