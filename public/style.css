@@ -364,7 +364,7 @@ h2 .dim {
   color: var(--dim);
 }
 
-/* developer */
+/* MIDI monitor */
 .dev {
   margin-top: 2.5714rem;
   color: var(--dim);
@@ -383,14 +383,6 @@ h2 .dim {
   background: var(--panel);
 }
 
-.dev-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7143rem;
-  align-items: center;
-  margin-bottom: 0.7143rem;
-}
-
 .dev label {
   display: inline-flex;
   gap: 0.4286rem;
@@ -404,21 +396,31 @@ h2 .dim {
   margin-bottom: 0.4286rem;
 }
 
-#log {
+.monitors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8571rem;
+}
+
+.monitors > div {
+  min-width: 0;
+}
+
+.log {
   height: 14.2857rem;
-  overflow-y: auto;
+  /* Always show both bars, so the text area keeps its size */
+  overflow: scroll;
+  white-space: pre;
+  font-size: 0.6857rem;
+  color: #000000;
   background: #ffffff;
   border: 1px solid var(--line);
   border-radius: 0.4286rem;
-  padding: 0.4286rem 0.5714rem;
+  padding: 0.4286rem 0.3rem;
 }
 
-.log-tx {
-  color: #1f4e8c;
-}
-
-.log-rx {
-  color: #2b6a2b;
+.log-time {
+  opacity: 0.45;
 }
 
 .log-err {
@@ -706,7 +708,7 @@ h2 .dim {
   outline: 1px solid var(--changed);
 }
 
-#log,
+.log,
 .savebar,
 .panel.about {
   background: var(--panel);
@@ -1059,4 +1061,26 @@ select {
   background-repeat: no-repeat !important;
   background-position: right 0.55rem center !important;
   background-size: 10px 6px !important;
+}
+
+/* The monitor is small print: its controls are too */
+.log-head {
+  font-size: 0.7857rem;
+  margin-bottom: 0.3rem;
+}
+
+.log-head select,
+.log-head button.small {
+  height: 1.4rem;
+  font-size: 0.7857rem;
+}
+
+.log-head select {
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: 0.4286rem;
+}
+
+.log-head button.small {
+  padding: 0 0.5rem;
 }

@@ -65,16 +65,18 @@
       </section>
 
       <details class="dev">
-        <summary>Developer</summary>
+        <summary>MIDI Monitor</summary>
         <div class="dev-body">
-          <div class="dev-row">
-            <label>Input <select id="inSel"></select></label>
-            <label>Output <select id="outSel"></select></label>
-            <button id="reload" class="small" disabled>Read again</button>
+          <div class="monitors">
+          <div>
+          <div class="log-head"><label>Input <select id="inSel"></select></label> <span><button class="copylog small" data-log="logIn">Copy</button> <button class="clearlog small" data-log="logIn">Clear</button></span></div>
+          <div id="logIn" class="log mono"></div>
           </div>
-          <div class="dev-row mono" id="devInfo"></div>
-          <div class="log-head">MIDI log <button id="clearLog" class="small">Clear</button></div>
-          <div id="log" class="mono"></div>
+          <div>
+          <div class="log-head"><label>Output <select id="outSel"></select></label> <span><button class="copylog small" data-log="logOut">Copy</button> <button class="clearlog small" data-log="logOut">Clear</button></span></div>
+          <div id="logOut" class="log mono"></div>
+          </div>
+          </div>
         </div>
       </details>
 

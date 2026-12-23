@@ -262,21 +262,18 @@
   }
 
   // ---- log / messages ----
-  function hex(bytes, max) {
-    const arr = Array.from(bytes);
-    const s = arr
-      .slice(0, max || arr.length)
-      .map((b) => {
-        return b.toString(16).padStart(2, "0");
-      })
-      .join(" ");
-    return max && arr.length > max ? s + " … (" + arr.length + " bytes)" : s;
+  function hex(bytes) {
+    return Array.from(bytes).map(hex2).join(" ");
   }
   function log(kind, text) {
-    const el = $("#log");
+    const el = $(kind === "tx" ? "#logOut" : "#logIn");
+    const now = new Date();
     const line = document.createElement("div");
     line.className = "log-" + kind;
-    line.textContent = new Date().toLocaleTimeString() + "  " + kind.toUpperCase() + "  " + text;
+    const time = document.createElement("span");
+    time.className = "log-time";
+    time.textContent = now.toTimeString().slice(0, 8) + "." + String(now.getMilliseconds()).padStart(3, "0") + "  ";
+    line.append(time, text);
     el.appendChild(line);
     if (el.children.length > 400) {
       el.removeChild(el.firstChild);
@@ -309,12 +306,12 @@
       return;
     }
     if (d[0] !== 0xf0) {
-      log("rx", hex(d, 24));
+      log("rx", hex(d));
       showPress(d);
       return;
     }
     const pkt = decodePacket(d);
-    log("rx", hex(d, 24) + (pkt ? "  → cmd 0x" + pkt.cmd.toString(16) + ", " + pkt.body.length + " bytes" : "  → not a Chocolate packet"));
+    log("rx", hex(d));
     if (pkt && pending && pending.match(pkt)) {
       const p = pending;
       pending = null;
@@ -340,7 +337,7 @@
         }, timeoutMs || 2000),
       };
       const msg = encodePacket(cmd, body);
-      log("tx", hex(msg, 24));
+      log("tx", hex(msg));
       try {
         output.send(msg);
       }
@@ -362,7 +359,6 @@
       })
       .join("")
       .trim();
-    $("#devInfo").textContent = "Identify: " + ident + "  |  " + hex(pkt.body);
     return ident;
   }
 
@@ -541,7 +537,6 @@
     });
     $("#backup").disabled = true;
     $("#restoreBtn").classList.add("off");
-    $("#reload").disabled = true;
     $("#saveBtns").hidden = true;
     $("#connect").textContent = "Connect";
     $("#connect").classList.replace("ghost", "primary");
@@ -578,7 +573,6 @@
     });
     $("#backup").disabled = false;
     $("#restoreBtn").classList.remove("off");
-    $("#reload").disabled = false;
     $("#connect").textContent = "Disconnect";
     $("#connect").classList.replace("primary", "ghost");
     render();
@@ -1200,9 +1194,6 @@
       guarded(connect);
     }
   });
-  $("#reload").addEventListener("click", () => {
-    guarded(load);
-  });
   $("#inSel").addEventListener("change", bindPorts);
   $("#outSel").addEventListener("change", bindPorts);
   $("#apply").addEventListener("click", () => {
@@ -1230,8 +1221,24 @@
       $("#about").hidden = true;
     }
   });
-  $("#clearLog").addEventListener("click", () => {
-    $("#log").innerHTML = "";
+  document.querySelectorAll(".copylog").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const lines = Array.from($("#" + btn.dataset.log).children).map((el) => {
+        return el.textContent;
+      });
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+        toast("Copied");
+      }
+      catch (e) {
+        toast("Copy failed", true);
+      }
+    });
+  });
+  document.querySelectorAll(".clearlog").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("#" + btn.dataset.log).innerHTML = "";
+    });
   });
   window.addEventListener("beforeunload", (e) => {
     if (draft && dirtyAddrs().length) {
