@@ -441,6 +441,7 @@
     bindPorts();
   }
   function bindPorts() {
+    const before = [input && input.id, output && output.id];
     if (input) {
       input.onmidimessage = null;
     }
@@ -448,6 +449,10 @@
     output = midi.outputs.get($("#outSel").value) || null;
     if (input) {
       input.onmidimessage = onMessage;
+    }
+    // Another port can be another pedal: check it again before anything is written
+    if ((input && input.id) !== before[0] || (output && output.id) !== before[1]) {
+      connected = false;
     }
   }
 
@@ -458,10 +463,14 @@
   function onPortsChanged() {
     clearTimeout(portTimer);
     portTimer = setTimeout(() => {
+      if (!midi) {
+        return;
+      }
+      const was = connected;
       fillPorts();
       if (!input || !output) {
-        if (connected) {
-          connected = false;
+        connected = false;
+        if (was) {
           toast("Pedal unplugged");
         }
         pill("Plug in the pedal");
@@ -471,10 +480,19 @@
         return;
       }
       if (draft && dirtyAddrs().length) {
-        // Keep the user's unsaved edits instead of reloading over them
-        connected = true;
-        pill(M.name, true);
-        hideToast();
+        // Keep the user's unsaved edits instead of reloading over them, but only on the same model:
+        // the two models keep their settings at different places
+        guarded(async () => {
+          await identify();
+          if (M.ident.test(ident)) {
+            connected = true;
+            pill(M.name, true);
+            hideToast();
+            return;
+          }
+          await load();
+          toast("Different pedal: unsaved changes discarded");
+        });
         return;
       }
       guarded(load);
@@ -836,6 +854,9 @@
   }
 
   async function writeAll(want, label) {
+    if (!connected) {
+      throw new Error("Pedal not connected");
+    }
     const addrs = Object.keys(want)
       .map(Number)
       .filter((a) => {
@@ -1321,8 +1342,8 @@
       guarded(connect);
     }
   });
-  $("#inSel").addEventListener("change", bindPorts);
-  $("#outSel").addEventListener("change", bindPorts);
+  $("#inSel").addEventListener("change", onPortsChanged);
+  $("#outSel").addEventListener("change", onPortsChanged);
   $("#apply").addEventListener("click", () => {
     guarded(applyDraft);
   });
