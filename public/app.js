@@ -721,8 +721,9 @@
     $("#customBox").hidden = !custom;
     $("#advBox").hidden = !adv;
     $("#fixedBox").hidden = !fixed;
-    // In Advanced Custom the pedal is set in its own card
+    // In Advanced Custom the pedal has a card with its own messages
     $("#expCard").hidden = adv && M.adv.pedal;
+    $("#advPedal").hidden = !$("#expCard").hidden;
     document.querySelectorAll("#customSw select, #customSw button").forEach((el) => {
       el.disabled = el.classList.contains("cc") && draft[M.swMsg[Number(el.closest(".sw").dataset.i)]] >= 128;
     });
@@ -1150,6 +1151,8 @@
   function renderAdv() {
     const box = $("#adv");
     $("#advGroups").hidden = !M.adv || M.adv.groups === 1;
+    const pedal = $("#advPedal");
+    pedal.innerHTML = "";
     if (!M.adv) {
       box.innerHTML = "";
       return;
@@ -1180,7 +1183,7 @@
       h += "</div>";
     }
     if (M.adv.pedal) {
-      h += '<div class="acard" data-s="' + PEDAL + '"><div class="ahead"><span class="sw-letter">Pedal</span></div>' + bankHtml(PEDAL, 0, "") + "</div>";
+      pedal.innerHTML = '<div class="acard" data-s="' + PEDAL + '"><div class="ahead"><span class="sw-letter">Expression Pedal</span></div>' + bankHtml(PEDAL, 0, "") + "</div>";
     }
     box.innerHTML = h;
     markCards();
@@ -1188,6 +1191,11 @@
 
   function buildAdv() {
     const box = $("#adv");
+    const on = (type, fn) => {
+      [box, $("#advPedal")].forEach((el) => {
+        el.addEventListener(type, fn);
+      });
+    };
     const card = (e) => {
       const c = e.target.closest(".acard");
       return c && draft ? Number(c.dataset.s) : -1;
@@ -1198,7 +1206,7 @@
         endCopy();
       }
     };
-    box.addEventListener("change", (e) => {
+    on("change", (e) => {
       const s = card(e);
       if (s < 0) {
         return;
@@ -1233,7 +1241,7 @@
       setMsgs(s, b, list);
       render();
     });
-    box.addEventListener("click", (e) => {
+    on("click", (e) => {
       const btn = e.target.closest("button");
       const s = card(e);
       if (!btn || s < 0) {

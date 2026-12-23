@@ -995,6 +995,26 @@ h2,
   width: 100%;
 }
 
+/* Cards beside the taller pedal card keep their own height */
+.pedal:has(> #advPedal:not([hidden])) {
+  align-items: start;
+}
+
+/* The pedal has four numbers: two columns wide, so that each message fits on one line */
+#advPedal {
+  grid-column: span 2;
+}
+
+.acard[data-s="4"] .msg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr) 2rem;
+  align-items: end;
+}
+
+.acard[data-s="4"] .msg .del {
+  grid-area: 1 / 5;
+}
+
 .bank .add {
   width: 100%;
 }
