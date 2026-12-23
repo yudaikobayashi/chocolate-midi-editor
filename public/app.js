@@ -531,6 +531,8 @@
     connected = false;
     device = null;
     draft = null;
+    picked = -1;
+    endCopy();
     $("#editor").classList.add("locked");
     document.querySelectorAll("#editor select, #editor button").forEach((el) => {
       el.disabled = true;
@@ -648,6 +650,8 @@
       el.hidden = !M.swHold;
     });
     advGroup = 0;
+    clip = null;
+    picked = -1;
   }
 
   function buildGeneral() {
@@ -893,6 +897,7 @@
     for (let a = 0; a < M.length; a++) {
       want[a] = bytes[a];
     }
+    endCopy();
     await writeAll(want, "Restoring");
   }
 
@@ -948,6 +953,9 @@
   const RAW = 4;
   const PEDAL = 4; // the original's fifth block: the expression pedal
   let advGroup = 0; // group shown on the Plus; only for editing, never written
+  // Copy and paste as in a spreadsheet: pick a card, Ctrl+C, pick another, Ctrl+V, Esc to end
+  let picked = -1; // card picked with a click, 0-3
+  let clip = null; // { g, s, data }: s is -1 when a whole group was copied
 
   function swAt(s) {
     return M.adv.base + (advGroup * 4 + s) * M.adv.stride;
@@ -991,6 +999,61 @@
     draft.fill(0, a, a + 128);
     draft[a] = bytes.length;
     draft.set(bytes, a + 1);
+  }
+  function copySwitch(s) {
+    return {
+      trig: draft[swAt(s)],
+      banks: [0, 1].map((b) => {
+        return { msgs: msgs(s, b), raw: rawBytes(s, b) };
+      }),
+    };
+  }
+  function pasteSwitch(s, from) {
+    draft[swAt(s)] = from.trig;
+    from.banks.forEach((bank, b) => {
+      setMsgs(s, b, bank.msgs);
+      setRaw(s, b, bank.raw);
+    });
+  }
+  function copyCards(s) {
+    clip = { g: advGroup, s, data: (s < 0 ? [0, 1, 2, 3] : [s]).map(copySwitch) };
+    markCards();
+  }
+  function pasteCards(s) {
+    if (!canPaste(s)) {
+      return;
+    }
+    clip.data.forEach((from, k) => {
+      pasteSwitch(s < 0 ? k : s, from);
+    });
+    render();
+  }
+  // A card goes to a card, a group to a group, and not onto itself
+  function canPaste(s) {
+    return !!clip && clip.s < 0 === s < 0 && !isCopied(s);
+  }
+  // Is this what the Copy button of card s (-1: of the group) copied?
+  function isCopied(s) {
+    return !!clip && clip.g === advGroup && clip.s === s;
+  }
+  function endCopy() {
+    clip = null;
+    markCards();
+  }
+  // Only classes change here: redrawing would close a list the user is opening
+  function markCards() {
+    document.querySelectorAll("#adv .acard").forEach((el) => {
+      const s = Number(el.dataset.s);
+      el.classList.toggle("picked", s === picked);
+      el.classList.toggle("copied", !!clip && s !== PEDAL && clip.g === advGroup && (clip.s < 0 || clip.s === s));
+      const paste = el.querySelector(".paste");
+      if (paste) {
+        paste.disabled = !canPaste(s);
+        el.querySelector(".copy").textContent = isCopied(s) ? "Cancel" : "Copy";
+      }
+    });
+    $("#pasteGroup").disabled = !canPaste(-1);
+    $("#copyGroup").textContent = isCopied(-1) ? "Cancel" : "Copy group";
   }
   function hex2(v) {
     return v.toString(16).toUpperCase().padStart(2, "0");
@@ -1074,12 +1137,14 @@
       $("#advGroup").value = advGroup;
       $("#advCount").value = draft[M.adv.countAt];
       $("#advCount").classList.toggle("changed", draft[M.adv.countAt] !== device[M.adv.countAt]);
+      $("#copyGroup").disabled = false;
     }
     let h = "";
     for (let s = 0; s < 4; s++) {
       const trig = draft[swAt(s)];
       const t = TRIGGERS[trig];
-      h += '<div class="acard" data-s="' + s + '"><div class="ahead"><span class="sw-letter">' + "ABCD"[s] + "</span>";
+      h += '<div class="acard" data-s="' + s + '"><div class="ahead"><div class="sw-head"><span class="sw-letter">' + "ABCD"[s] + "</span>";
+      h += '<span><button class="copy small">Copy</button> <button class="paste small">Paste</button></span></div><svg class="ants"><rect /></svg>';
       h += '<select class="trig' + (trig !== device[swAt(s)] ? " changed" : "") + '">';
       TRIGGERS.forEach((x, n) => {
         h += '<option value="' + n + '"' + (n === trig ? " selected" : "") + ">" + x.name + "</option>";
@@ -1097,6 +1162,7 @@
       h += '<div class="acard" data-s="' + PEDAL + '"><div class="ahead"><span class="sw-letter">Pedal</span></div>' + bankHtml(PEDAL, 0, "") + "</div>";
     }
     box.innerHTML = h;
+    markCards();
   }
 
   function buildAdv() {
@@ -1105,11 +1171,18 @@
       const c = e.target.closest(".acard");
       return c && draft ? Number(c.dataset.s) : -1;
     };
+    // Editing the copied card ends the copy, as in a spreadsheet
+    const editedCard = (s) => {
+      if (clip && clip.g === advGroup && (clip.s < 0 || clip.s === s)) {
+        endCopy();
+      }
+    };
     box.addEventListener("change", (e) => {
       const s = card(e);
       if (s < 0) {
         return;
       }
+      editedCard(s);
       if (e.target.classList.contains("trig")) {
         draft[swAt(s)] = Number(e.target.value);
         render();
@@ -1145,6 +1218,20 @@
       if (!btn || s < 0) {
         return;
       }
+      if (btn.classList.contains("copy")) {
+        if (isCopied(s)) {
+          endCopy();
+        }
+        else {
+          copyCards(s);
+        }
+        return;
+      }
+      if (btn.classList.contains("paste")) {
+        pasteCards(s);
+        return;
+      }
+      editedCard(s);
       if (btn.classList.contains("add")) {
         const b = Number(btn.dataset.b);
         const list = msgs(s, b);
@@ -1159,6 +1246,46 @@
         setMsgs(s, b, list);
       }
       render();
+    });
+    $("#copyGroup").addEventListener("click", () => {
+      if (isCopied(-1)) {
+        endCopy();
+      }
+      else {
+        copyCards(-1);
+      }
+    });
+    $("#pasteGroup").addEventListener("click", () => {
+      pasteCards(-1);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (!draft) {
+        return;
+      }
+      const c = e.target.closest("#adv .acard");
+      picked = c && Number(c.dataset.s) !== PEDAL ? Number(c.dataset.s) : -1;
+      markCards();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!draft || busy || $("#advBox").hidden) {
+        return;
+      }
+      if (e.key === "Escape") {
+        endCopy();
+        return;
+      }
+      // Text being selected or typed keeps the browser's own copy and paste
+      if (picked < 0 || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.target.closest("input") || String(getSelection())) {
+        return;
+      }
+      if (e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        copyCards(picked);
+      }
+      else if (e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        pasteCards(picked);
+      }
     });
     const group = $("#advGroup");
     const count = $("#advCount");
@@ -1201,6 +1328,7 @@
   });
   $("#discard").addEventListener("click", () => {
     draft = new Uint8Array(device);
+    clip = null;
     render();
   });
   $("#backup").addEventListener("click", downloadBackup);
