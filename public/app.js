@@ -59,7 +59,7 @@
         base: 13,
         stride: 161,
         groups: 1,
-        pedal: true,
+        pedal: 658, // 16 messages of the expression pedal
         raw: (at, s, b) => {
           return (b ? 1330 : 818) + 128 * s;
         },
@@ -109,7 +109,7 @@
         base: 93,
         stride: 417,
         groups: 8,
-        pedal: false,
+        pedal: 13, // 16 messages of the expression pedal, the same for all groups
         raw: (at, s, b) => {
           return at + 161 + 128 * b;
         },
@@ -132,7 +132,7 @@
         head: 5,
         stride: 422,
         groups: 6,
-        pedal: false,
+        pedal: 13,
         raw: (at, s, b) => {
           return at + 161 + 128 * b;
         },
@@ -195,6 +195,11 @@
         a.push(x.countAt);
       }
     });
+    if (M.adv.pedal < M.adv.base) {
+      for (let k = M.adv.pedal; k < M.adv.pedal + 80; k++) {
+        a.push(k);
+      }
+    }
     for (let g = 0; g < M.keys.groups; g++) {
       for (let s = 0; s < 4; s++) {
         a.push(...keyAddrs(M.keys, g, s));
@@ -891,8 +896,12 @@
 
   // The "in use" byte of a message slot (Advanced Custom or Mix Key)
   function inUseByte(a) {
+    const p = a - M.adv.pedal;
+    if (p >= 0 && p < 80) {
+      return p % 5 === 0;
+    }
     return [M.adv, M.mix].filter(Boolean).some((x) => {
-      if (a < x.base || a >= x.base + (x.groups * 4 + (x.pedal ? 1 : 0)) * x.stride) {
+      if (a < x.base || a >= x.base + x.groups * 4 * x.stride) {
         return false;
       }
       const rel = (a - x.base) % x.stride;
@@ -1084,7 +1093,7 @@
     { name: "Note Off", d1: "Note", d2: "Velocity" },
   ];
   const RAW = 4;
-  const PEDAL = 4; // the original's fifth block: the expression pedal
+  const PEDAL = 4; // stands for the expression pedal where a switch 0-3 is asked for
   let advGroup = 0; // group shown on the Plus; only for editing, never written
   // Copy and paste as in a spreadsheet: pick a card, Ctrl+C, pick another, Ctrl+V, Esc to end
   let picked = -1; // card picked with a click, 0-3
@@ -1102,7 +1111,7 @@
     return area().base + (advGroup * 4 + s) * area().stride;
   }
   function msgAt(s, b, k) {
-    return swAt(s) + 1 + 80 * b + 5 * k;
+    return (s === PEDAL ? area().pedal : swAt(s) + 1 + 80 * b) + 5 * k;
   }
   // A Custom MIDI Code: its length, then up to 127 bytes
   function rawAt(s, b) {
